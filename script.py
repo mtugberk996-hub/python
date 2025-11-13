@@ -1,0 +1,211 @@
+import pandas as pd
+
+import numpy as np
+import matplotlib.pyplot as plt
+
+# Dosya adı
+filename = "CS_properties.txt"
+
+# Material Properties for Al 7075-T6
+E = 71700  # Young's Modulus (MPa)
+Fcy = 503  # Compressive Yield Strength (MPa)
+
+# Stiffener element indices
+stiffener_indices = list(range(6, 16))
+
+# Başlıklı dosyayı oku (sütun isimleri: b1 t1 b2 t2 ...)
+df = pd.read_csv(filename, sep=r'\s+')
+
+# b sütunlarını ve t sütunlarını ayır
+widths = df.filter(regex=r"^b").values.flatten()
+thicknesses = df.filter(regex=r"^t").values.flatten()
+
+print("Widths  (b): ", widths)
+print("Thickness (t): ", thicknesses)
+
+####
+
+N = len(widths)
+
+#---------------------------------------------------
+# ELEMAN YERLEŞİMİ
+#---------------------------------------------------
+areas = widths * thicknesses
+x_centroids = np.zeros(N)
+y_centroids = np.zeros(N)
+
+current_x = 0
+
+# Skin pad-up var mı kontrol
+padup_exists = (thicknesses[0] > 0 or thicknesses[1] > 0)
+
+# Y build başlangıcı
+y_build = 0
+
+
+for i in range(N):
+
+        # X centroid
+    if i in [0,4]:  # Left Skin pad-up and Left Doubler
+        x_centroids[i] = -widths[i] / 2
+    elif i in [1, 5]: # Right Skin pad-up and Right Doubler
+        x_centroids[i] = widths[i] / 2
+    elif i in [2]:  # Skin Left
+        if padup_exists:
+            x_centroids[i] = -widths[0]-widths[i]/2
+        else:
+            x_centroids[i] = - widths[i] / 2
+    elif i in [3]:  # Skin Right
+        if padup_exists:
+            x_centroids[i] = widths[1]+widths[i]/2
+        else:
+            x_centroids[i] =  widths[i] / 2
+    elif i in [10,11]: # Stiffener Web
+        x_centroids[i] = 0
+    elif i in [8, 12]: # Stiffener Left Inner Outer Flange
+        x_centroids[i] = -widths[i] / 2 - widths[10] / 2
+    elif i in [9, 13]: # Stiffener Right Inner Outer Flange
+        x_centroids[i] = widths[i] / 2 + widths[10] / 2
+    elif i in [6]: # Stiffener Left Outer Lip
+        x_centroids[i] = widths[i] / 2 -widths[8] - widths[10] / 2
+    elif i in [14]: # Stiffener Left Inner Lip
+        x_centroids[i] = widths[i] / 2 - widths[12] - widths[10] / 2
+    elif i in [7]: # Stiffener Right Outer Lip
+        x_centroids[i] = -widths[i] / 2 + widths[9] + widths[10] / 2
+    elif i in [15]: # Stiffener Right Inner Lip
+        x_centroids[i] = -widths[i] / 2 + widths[13] + widths[10] / 2
+
+
+    # Y centroid
+    if i in [0,1]:  # Skin pad-up
+        y_centroids[i] = thicknesses[i]/2
+    elif i in [2,3]:  # Skin
+        if padup_exists:
+              y_centroids[i] =  thicknesses[i]/2
+        else:
+              y_centroids[i] = thicknesses[i]/2
+    elif i in [4]:  # Doubler Left
+        if padup_exists:
+              y_centroids[i] = thicknesses[0]+thicknesses[i]/2
+        else:
+              y_centroids[i] = thicknesses[2]+thicknesses[i]/2
+    elif i in [5]:  # # Doubler Right
+        if padup_exists:
+              y_centroids[i] = thicknesses[1] + thicknesses[i] / 2
+        else:
+              y_centroids[i] = thicknesses[3] + thicknesses[i] / 2
+    elif i in [10]:
+              y_centroids[i] = thicknesses[0] + thicknesses[4] + thicknesses[i] / 2
+    elif i in [11]:
+              y_centroids[i] = y_centroids[10] + thicknesses[10]/2 + thicknesses[i]/2
+    elif i in [12,13]:
+              y_centroids[i] = y_centroids[11] + thicknesses[11] / 2 - thicknesses[i] / 2
+    elif i in [14]:
+              y_centroids[i] = y_centroids[11] + thicknesses[11] / 2 - thicknesses[12]-thicknesses[i]/2
+    elif i in [15]:
+              y_centroids[i] = y_centroids[11] + thicknesses[11] / 2 - thicknesses[13]-thicknesses[i]/2
+    elif i in [8]:
+        if padup_exists:
+            y_centroids[i] = thicknesses[0] + thicknesses[4] + thicknesses[i]/2
+        else:
+            y_centroids[i] = thicknesses[2] + thicknesses[4] + thicknesses[i]/2
+    elif i in [9]:
+              y_centroids[i] = thicknesses[1] + thicknesses[5] + thicknesses[i]/2
+    elif i in [6]:
+        if padup_exists:
+            y_centroids[i] = thicknesses[0] + thicknesses[4] + thicknesses[8]+ thicknesses[i]/2
+        else:
+            y_centroids[i] = thicknesses[2] + thicknesses[4] + thicknesses[8]+ thicknesses[i]/2
+    elif i in [7]:
+        if padup_exists:
+            y_centroids[i] = thicknesses[1] + thicknesses[5] + thicknesses[9] + thicknesses[i] / 2
+        else:
+            y_centroids[i] = thicknesses[3] + thicknesses[5] + thicknesses[9] + thicknesses[i] / 2
+
+
+#---------------------------------------------------
+# CROSS SECTION HESAPLARI
+#---------------------------------------------------
+A = np.sum(areas)
+x_c = np.sum(areas * x_centroids) / A
+y_c = np.sum(areas * y_centroids) / A
+
+Ixx = np.sum((widths * thicknesses**3)/12 + areas*(y_centroids - y_c)**2)
+Iyy = np.sum((thicknesses * widths**3)/12 + areas*(x_centroids - x_c)**2)
+Ixy = np.sum(areas*(x_centroids - x_c)*(y_centroids - y_c))
+
+print("\n--- CROSS SECTION RESULTS ---")
+print(f"Toplam Alan A = {A:.2f} mm^2")
+print(f"Ağırlık Merkezi (x_c, y_c) = ({x_c:.2f}, {y_c:.2f}) mm")
+print(f"Ixx = {Ixx:.2f} mm^4")
+print(f"Iyy = {Iyy:.2f} mm^4")
+print(f"Ixy = {Ixy:.2f} mm^4")
+
+#---------------------------------------------------
+# CRIPPLING CALCULATION
+#---------------------------------------------------
+def calculate_crippling_stress(b, t, E, Fcy, C):
+    """
+    Calculates the crippling stress for a single plate element.
+    Formula: Fcc = C * (E * Fcy)^0.5 * (t / b)^0.75
+    """
+    return C * (E * Fcy)**0.5 * (t / b)**0.75
+
+# 'C' coefficients for each stiffener element based on support conditions
+# C = 0.34 for elements with one free edge
+# C = 0.38 for elements with two supported edges
+C_coefficients = {
+    6: 0.34,   # Stiffener Left Outer Lip (one edge free)
+    7: 0.34,   # Stiffener Right Outer Lip (one edge free)
+    8: 0.38,   # Stiffener Left Outer Flange (supported both sides)
+    9: 0.38,   # Stiffener Right Outer Flange (supported both sides)
+    10: 0.38,  # Stiffener Web (supported both sides)
+    11: 0.38,  # Stiffener Web (supported both sides)
+    12: 0.38,  # Stiffener Left Inner Flange (supported both sides)
+    13: 0.38,  # Stiffener Right Inner Flange (supported both sides)
+    14: 0.34,  # Stiffener Left Inner Lip (one edge free)
+    15: 0.34   # Stiffener Right Inner Lip (one edge free)
+}
+
+# Calculate crippling stress for each stiffener element
+crippling_stresses = {}
+for i in stiffener_indices:
+    b = widths[i]
+    t = thicknesses[i]
+    C = C_coefficients[i]
+    crippling_stresses[i] = calculate_crippling_stress(b, t, E, Fcy, C)
+
+# Calculate overall crippling allowable for the stiffener
+total_area_stiffener = np.sum([areas[i] for i in stiffener_indices])
+weighted_crippling_stress = np.sum([crippling_stresses[i] * areas[i] for i in stiffener_indices])
+Fcs = weighted_crippling_stress / total_area_stiffener
+
+print("\n--- CRIPPLING RESULTS ---")
+print(f"Crippling Allowable for the Stiffener Fcs = {Fcs:.2f} MPa")
+
+
+#---------------------------------------------------
+# CROSS SECTION PLOT
+#---------------------------------------------------
+plt.figure(figsize=(10,5))
+
+for i in range(N):
+    x0 = x_centroids[i] - widths[i]/2
+    y0 = y_centroids[i] - thicknesses[i]/2
+    rect = plt.Rectangle((x0, y0), widths[i], thicknesses[i], fill=None, edgecolor='b')
+    plt.gca().add_patch(rect)
+
+# Centroid
+plt.scatter(x_c, y_c, color='r', marker='x', s=120, label='Centroid')
+
+plt.title("Cross Section Layout")
+plt.xlabel("X [mm]")
+plt.ylabel("Y [mm]")
+
+plt.grid(True)
+plt.legend()
+
+plt.xlim(-100,100)        # X ekseni 0–200 mm
+plt.ylim(0,50)     # Y ekseninde negatif değer yok
+
+plt.show()
