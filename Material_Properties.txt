@@ -1,0 +1,3 @@
+No	Material	E[MPa]	Fcy[MPa]	Ftu[MPa]	ρ[kg/m3]	ν[-]
+1	AL2024T3	72000	290	450	2780	0.33
+2	AL7075T6	71700	503	572	2810	0.33
