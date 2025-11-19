@@ -1,27 +1,66 @@
 import pandas as pd
-
 import numpy as np
 import matplotlib.pyplot as plt
 
 # Dosya adı
 filename = "CS_properties.txt"
 
-# Material Properties for Al 7075-T6
-E = 71700  # Young's Modulus (MPa)
-Fcy = 503  # Compressive Yield Strength (MPa)
-
-# Stiffener element indices
-stiffener_indices = list(range(6, 16))
-
-# Başlıklı dosyayı oku (sütun isimleri: b1 t1 b2 t2 ...)
+# CS Başlıklı dosyayı oku
 df = pd.read_csv(filename, sep=r'\s+')
 
-# b sütunlarını ve t sütunlarını ayır
-widths = df.filter(regex=r"^b").values.flatten()
-thicknesses = df.filter(regex=r"^t").values.flatten()
+# Kullanmak istediğin CS numarası
+cs_no = 1
+crippling_method_choice = "HSB" # "Bruhn" or "HSB"
+
+# İlgili CS satırını seç
+df_cs = df.loc[df['CS#'] == cs_no]
+
+#  sütunlarını ayır
+widths = df_cs[[f"b{i}" for i in range(1, 17)]].iloc[0].to_numpy()
+thicknesses = df_cs[[f"t{i}" for i in range(1, 17)]].iloc[0].to_numpy()
+
+a = df_cs["a"].iloc[0]
+b0 = df_cs["b0"].iloc[0]
+R = df_cs["R"].iloc[0]
+ts = df_cs["ts"].iloc[0]
+r = df_cs["r"].iloc[0]
+
+
 
 print("Widths  (b): ", widths)
 print("Thickness (t): ", thicknesses)
+print(a, b0, R, ts)
+
+
+
+
+# Stiffener element indices
+stiffener_indices = list(range(6, 16))
+skin_indices = list(range(0, 6))
+
+# Dosya adı CS
+df_mat = pd.read_csv("Material_Properties.txt", sep=r'\s+')
+
+# Malzeme numarasıyla seçim
+skin_material_no = 1
+stiffener_material_no = 1
+
+# Skin material properties
+skin_props = df_mat.loc[df_mat['No'] == skin_material_no].squeeze()
+material_name_skin = skin_props['Material']
+E_skin = skin_props['E[MPa]']
+Fcy_skin = skin_props['Fcy[MPa]']
+Ftu_skin = skin_props['Ftu[MPa]']
+nu_skin = skin_props['ν[-]']
+
+# Stiffener material properties
+stiffener_props = df_mat.loc[df_mat['No'] == stiffener_material_no].squeeze()
+material_name_stiffener = stiffener_props['Material']
+E_stiffener = stiffener_props['E[MPa]']
+Fcy_stiffener = stiffener_props['Fcy[MPa]']
+Ftu_stiffener = stiffener_props['Ftu[MPa]']
+Fty_stiffener = stiffener_props['Fty[MPa]']
+nu_stiffener = stiffener_props['ν[-]']
 
 ####
 
@@ -144,44 +183,122 @@ print(f"Ixy = {Ixy:.2f} mm^4")
 #---------------------------------------------------
 # CRIPPLING CALCULATION
 #---------------------------------------------------
-def calculate_crippling_stress(b, t, E, Fcy, C):
-    """
-    Calculates the crippling stress for a single plate element.
-    Formula: Fcc = C * (E * Fcy)^0.5 * (t / b)^0.75
-    """
-    return C * (E * Fcy)**0.5 * (t / b)**0.75
+if crippling_method_choice == "HSB":
+    print("\n--- HSB CRIPPLING RESULTS ---")
+    df_types = pd.read_csv("HSB_types.txt", sep=r'\s+')
+    df_types = df_types.loc[df_types['CS#'] == cs_no]
+    element_types = df_types[[f"type{i}" for i in range(1, 17)]].iloc[0].to_numpy()
 
-# 'C' coefficients for each stiffener element based on support conditions
-# C = 0.34 for elements with one free edge
-# C = 0.38 for elements with two supported edges
-C_coefficients = {
-    6: 0.34,   # Stiffener Left Outer Lip (one edge free)
-    7: 0.34,   # Stiffener Right Outer Lip (one edge free)
-    8: 0.38,   # Stiffener Left Outer Flange (supported both sides)
-    9: 0.38,   # Stiffener Right Outer Flange (supported both sides)
-    10: 0.38,  # Stiffener Web (supported both sides)
-    11: 0.38,  # Stiffener Web (supported both sides)
-    12: 0.38,  # Stiffener Left Inner Flange (supported both sides)
-    13: 0.38,  # Stiffener Right Inner Flange (supported both sides)
-    14: 0.34,  # Stiffener Left Inner Lip (one edge free)
-    15: 0.34   # Stiffener Right Inner Lip (one edge free)
-}
+    active_indices = [i for i in stiffener_indices if areas[i] > 0]
 
-# Calculate crippling stress for each stiffener element
-crippling_stresses = {}
-for i in stiffener_indices:
-    b = widths[i]
-    t = thicknesses[i]
-    C = C_coefficients[i]
-    crippling_stresses[i] = calculate_crippling_stress(b, t, E, Fcy, C)
+    # Start with a dictionary of all active elements
+    hsb_elements = {i: {'b': widths[i], 't': thicknesses[i], 'area': areas[i], 'type': element_types[i]} for i in active_indices}
 
-# Calculate overall crippling allowable for the stiffener
-total_area_stiffener = np.sum([areas[i] for i in stiffener_indices])
-weighted_crippling_stress = np.sum([crippling_stresses[i] * areas[i] for i in stiffener_indices])
-Fcs = weighted_crippling_stress / total_area_stiffener
+    # Handle the special combination of element 11 (idx 10) and 12 (idx 11)
+    if 10 in hsb_elements and 11 in hsb_elements:
+        combined_b = hsb_elements[10]['b'] + hsb_elements[11]['b']
+        t = hsb_elements[11]['t'] # Use thickness from element 12
+        # Update element 12's properties
+        hsb_elements[11]['b'] = combined_b
+        hsb_elements[11]['area'] = combined_b * t
+        # Remove element 11 as it's now part of 12
+        del hsb_elements[10]
 
-print("\n--- CRIPPLING RESULTS ---")
-print(f"Crippling Allowable for the Stiffener Fcs = {Fcs:.2f} MPa")
+    edge_supporters = {6:[8], 7:[9], 8:[6,10,11], 9:[7,10,11], 10:[8,9,11], 11:[8,9,10,12,13], 12:[11,14], 13:[11,15], 14:[12], 15:[13]}
+
+    Ki_coeffs = {}
+    for i in hsb_elements:
+        num_supported = len([s for s in edge_supporters.get(i, []) if s in active_indices])
+        Ki_coeffs[i] = 0.41 if num_supported == 1 else 3.6
+
+    stresses = {}
+    for i, elem in hsb_elements.items():
+        b, t, type = elem['b'], elem['t'], elem['type']
+        if b == 0 or t == 0:
+            stresses[i] = 0
+            continue
+
+        if type == 1: a_eff = (b+t) - 0.5*(t+r/2)
+        elif type == 2: a_eff = (b+t) - t/2*(1-0.2*r**2/(t**2))
+        elif type == 3: a_eff = (b+t/2) - t/2*(0.25-0.2*r**2/t**2)
+        elif type == 4: a_eff = (b+t) - t/2*(1.5-0.2*r**2/t**2)
+        elif type == 5: a_eff = (b+t)-(t+r/2)
+        elif type == 6: a_eff = (b+t)-t*(1-0.2*r**2/t**2)
+        elif type == 7: a_eff = (b+t)-t*(1.5-0.2*r**2/t**2)
+        else: a_eff = b
+
+        Ki = Ki_coeffs.get(i, 3.6) # Default to 3.6 if not found
+        xi = (a_eff / t) * np.sqrt(Fty_stiffener / (Ki * E_stiffener))
+
+        if 0.001 <= xi <= 1.095: yi = 1.4 - 0.628 * xi
+        elif 1.095 < xi <= 1.633: yi = 0.78 / xi
+        elif xi > 1.633: yi = 0.69 / xi**0.75
+        else: yi = 0
+
+        stresses[i] = yi * Fty_stiffener
+
+    total_area = sum(elem['area'] for elem in hsb_elements.values())
+    if total_area > 0:
+        weighted_stress = sum(stresses[i] * hsb_elements[i]['area'] for i in hsb_elements)
+        Fcs = weighted_stress / total_area
+    else:
+        Fcs = 0
+
+    print(f"Crippling Allowable for the Stiffener Fcs = {Fcs:.2f} MPa")
+
+else: # Bruhn Method
+    def calculate_crippling_stress(b, t, E, Fcy, C):
+        """
+        Calculates the crippling stress for a single plate element.
+        """
+        if b < t:
+            b, t = t, b  # Ensure b is the larger dimension
+        if b == 0 or t == 0:
+            return 0
+        return C * Fcy**0.6 * E**0.4 / (b / t)**0.8
+
+    active_stiffener_indices = [i for i in stiffener_indices if areas[i] > 0]
+
+    crippling_elements = {}
+    for i in active_stiffener_indices:
+        if i not in [10, 11]:
+            crippling_elements[i] = {'b': widths[i], 't': thicknesses[i], 'area': areas[i]}
+
+    if 10 in active_stiffener_indices and 11 in active_stiffener_indices:
+        crippling_elements['web'] = {
+            'b': thicknesses[10] + thicknesses[11],
+            't': widths[10],
+            'area': areas[10] + areas[11]
+        }
+    elif 10 in active_stiffener_indices:
+        crippling_elements[10] = {'b': widths[10], 't': thicknesses[10], 'area': areas[10]}
+    elif 11 in active_stiffener_indices:
+        crippling_elements[11] = {'b': widths[11], 't': thicknesses[11], 'area': areas[11]}
+
+    edge_supporters = { 6: [8], 7: [9], 8: [6, 'web'], 9: [7, 'web'], 'web': [8, 9, 12, 13], 12: ['web', 14], 13: ['web', 15], 14: [12], 15: [13] }
+
+    def get_C_coefficients(crippling_elements, edge_supporters):
+        C_coefficients = {}
+        for i in crippling_elements:
+            supported_edges = [supporter for supporter in edge_supporters.get(i, []) if supporter in crippling_elements]
+            if len(supported_edges) == 1:
+                C_coefficients[i] = 0.566
+            else:
+                C_coefficients[i] = 1.425
+        return C_coefficients
+
+    C_coefficients = get_C_coefficients(crippling_elements, edge_supporters)
+    crippling_stresses = {i: calculate_crippling_stress(crippling_elements[i]['b'], crippling_elements[i]['t'], E_stiffener, Fcy_stiffener, C_coefficients[i]) for i in crippling_elements}
+
+    total_area_stiffener = np.sum([crippling_elements[i]['area'] for i in crippling_elements])
+    if total_area_stiffener > 0:
+        weighted_crippling_stress = np.sum([crippling_stresses[i] * crippling_elements[i]['area'] for i in crippling_elements])
+        Fcs = weighted_crippling_stress / total_area_stiffener
+    else:
+        Fcs = 0
+
+    print("\n--- BRUHN CRIPPLING RESULTS ---")
+    print(f"Crippling Allowable for the Stiffener Fcs = {Fcs:.2f} MPa")
 
 
 #---------------------------------------------------
@@ -192,18 +309,26 @@ plt.figure(figsize=(10,5))
 for i in range(N):
     x0 = x_centroids[i] - widths[i]/2
     y0 = y_centroids[i] - thicknesses[i]/2
-    rect = plt.Rectangle((x0, y0), widths[i], thicknesses[i], fill=None, edgecolor='b')
+    # Color code: skin elements in blue, stiffener in red
+    color = 'blue' if i in skin_indices else 'red'
+    rect = plt.Rectangle((x0, y0), widths[i], thicknesses[i], fill=None, edgecolor=color)
     plt.gca().add_patch(rect)
 
 # Centroid
-plt.scatter(x_c, y_c, color='r', marker='x', s=120, label='Centroid')
+plt.scatter(x_c, y_c, color='green', marker='+', s=120, label='Centroid')
+
+# Legend
+from matplotlib.patches import Patch
+legend_elements = [Patch(facecolor='blue', edgecolor='blue', label='Skin'),
+                   Patch(facecolor='red', edgecolor='red', label='Stiffener'),
+                   plt.Line2D([0], [0], marker='+', color='w', markerfacecolor='green', markersize=10, label='Centroid')]
+plt.legend(handles=legend_elements)
 
 plt.title("Cross Section Layout")
 plt.xlabel("X [mm]")
 plt.ylabel("Y [mm]")
 
 plt.grid(True)
-plt.legend()
 
 plt.xlim(-100,100)        # X ekseni 0–200 mm
 plt.ylim(0,50)     # Y ekseninde negatif değer yok
