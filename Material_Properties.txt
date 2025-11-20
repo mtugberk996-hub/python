@@ -1,0 +1,3 @@
+No Material E[MPa] Fcy[MPa] Ftu[MPa] Fty[MPa] ν[-]
+1 AL2000-T6 71700 503 572 450 0.33
+2 AL7000-T6 72400 607 689 650 0.33
