@@ -395,15 +395,20 @@ Fc_cr_plastic_ro = find_compression_plastic_allowable(Fc_cr_elastic, n_compressi
 # --- Elliptical Curve Method ---
 print("\n--- Calculating Plastic Allowables using Elliptical Curve Method ---")
 # For both shear and compression, the elliptical parameters are based on tensile properties as per user instruction.
-e1, e2, D_el, m_el, b_el, a_el = calculate_elliptical_parameters(Fty, Ftu, E, e_max, n_tensile)
+e1_s, e2_s, D_el_s, m_el_s, b_el_s, a_el_s = calculate_elliptical_parameters(Fty, Ftu, E, e_max, n_tensile)
+e1_c, e2_c, D_el_c, m_el_c, b_el_c, a_el_c = calculate_elliptical_parameters(Fcy, Ftu, E, e_max, n_compressive)
 
 Fs_cr_plastic_elp = 0
 Fc_cr_plastic_elp = 0
-if np.isnan(a_el):
-    print("⚠ Warning: Elliptical parameter 'a_el' could not be calculated. Skipping elliptical method.")
+if np.isnan(a_el_s):
+    print("⚠ Warning: Elliptical parameter 'a_el' could not be calculated for shear. Skipping elliptical method for shear.")
 else:
-    Fs_cr_plastic_elp = find_plastic_allowable_elliptical(Fs_cr_elastic, Ftu, E, e2, a_el, b_el, ITERATION_TOLERANCE)
-    Fc_cr_plastic_elp = find_plastic_allowable_elliptical(Fc_cr_elastic, Ftu, E, e2, a_el, b_el, ITERATION_TOLERANCE)
+    Fs_cr_plastic_elp = find_plastic_allowable_elliptical(Fs_cr_elastic, Ftu, E, e2_s, a_el_s, b_el_s, ITERATION_TOLERANCE)
+
+if np.isnan(a_el_c):
+    print("⚠ Warning: Elliptical parameter 'a_el' could not be calculated for compression. Skipping elliptical method for compression.")
+else:
+    Fc_cr_plastic_elp = find_plastic_allowable_elliptical(Fc_cr_elastic, Ftu, E, e2_c, a_el_c, b_el_c, ITERATION_TOLERANCE)
 
 # --- 7b. Final Allowable Selection ---
 
@@ -418,9 +423,8 @@ else:
     shear_method = "Elliptical"
 
 # Compressive Allowable Selection
-# The condition for compression also uses tensile properties (Fty, n_tensile) as per user's explicit instruction.
-comp_check_value = Fc_cr_plastic_ro / E + 0.002 * (Fc_cr_plastic_ro / Fty) ** n_tensile
-comp_limit_value = Fty / E + 0.002
+comp_check_value = Fc_cr_plastic_ro / E + 0.002 * (Fc_cr_plastic_ro / Fcy) ** n_compressive
+comp_limit_value = Fcy / E + 0.002
 if comp_check_value <= comp_limit_value:
     Fc_cr_plastic = Fc_cr_plastic_ro
     comp_method = "Ramberg-Osgood"
