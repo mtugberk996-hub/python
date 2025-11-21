@@ -92,93 +92,82 @@ def calculate_secant_modulus(f_plastic, n_exp, young_mod_e, yield_stress):
     Es = young_mod_e / denominator
     return Es
 
-def calculate_elliptical_parameters(Fty, Ftu, E, e_max, n):
-    """Calculates the parameters for the elliptical curve method."""
+def calculate_elliptical_parameters_shear(Fty, Ftu, E, e_max, n):
+    """Calculates the parameters for the elliptical curve method for shear."""
     e1 = Fty / E + 0.002
     e2 = Ftu / E + e_max / 100
     D_el = Ftu - Fty
     m_el = E / (1 + 0.002 * n * E / Fty)
     x1 = e1 - e2
-    y1 = D_el # Placeholder for b_el calculation, y1 is not directly used in a_el
-    # Note: The formula for b_el depends on itself, which suggests an iterative solution might be needed if it were more complex.
-    # However, simplifying the algebra: b_el = D_el * (m_el*x1 + D_el) / (m_el*x1 + 2*D_el)
-    # Let's calculate b_el directly
     b_el_numerator = D_el * (m_el * x1 + D_el)
     b_el_denominator = m_el * x1 + 2 * D_el
     b_el = b_el_numerator / b_el_denominator
-
-    # Now, calculate a_el using the corrected formula with b_el^2
     a_el_numerator = -(b_el ** 2) * x1
     a_el_denominator = m_el * (b_el - D_el)
-    # Add a check for non-negative sqrt
     if a_el_numerator < 0 or a_el_denominator < 0:
-        # This case might indicate issues with material properties or the model itself
-        # For now, let's return None or raise an error. Returning NaN to propagate the issue.
         a_el = np.nan
     else:
         a_el = (a_el_numerator / a_el_denominator) ** 0.5
+    return e1, e2, D_el, m_el, b_el, a_el
 
-
+def calculate_elliptical_parameters_compression(Fcy, Ftu, E, e_max, n):
+    """Calculates the parameters for the elliptical curve method for compression."""
+    e1 = Fcy / E + 0.002
+    e2 = Ftu / E + e_max / 100
+    D_el = Ftu - Fcy
+    m_el = E / (1 + 0.002 * n * E / Fcy)
+    x1 = e1 - e2
+    b_el_numerator = D_el * (m_el * x1 + D_el)
+    b_el_denominator = m_el * x1 + 2 * D_el
+    b_el = b_el_numerator / b_el_denominator
+    a_el_numerator = -(b_el ** 2) * x1
+    a_el_denominator = m_el * (b_el - D_el)
+    if a_el_numerator < 0 or a_el_denominator < 0:
+        a_el = np.nan
+    else:
+        a_el = (a_el_numerator / a_el_denominator) ** 0.5
     return e1, e2, D_el, m_el, b_el, a_el
 
 
-def find_plastic_allowable_elliptical(f_elastic, Ftu, E, e2, a_el, b_el, tolerance):
-    """
-    Solves for the plastic buckling allowable using the elliptical curve formulation
-    and a bisection method.
-    """
+def find_plastic_allowable_elliptical_shear(f_elastic, Ftu, E, e2, a_el, b_el, tolerance):
+    """Solves for the shear plastic buckling allowable using the elliptical curve."""
     def F(f_plastic_elp):
-        # This is the core equation to be solved for f_plastic_elp
-        # e_el*Fs_cr_elastic - Fs_cr_plastic_elp*(e2 - a_el*(1-(Fs_cr_plastic_elp-Ftu+b_el)^2/b_el^2)^0.5) = 0
-        # where e_el = E / f_elastic
-
-        # Check for the domain of the sqrt to avoid math errors
         sqrt_domain = 1 - ((f_plastic_elp - Ftu + b_el)**2 / b_el**2)
-        if sqrt_domain < 0:
-            # This indicates f_plastic_elp is outside the valid range for the ellipse.
-            # The function should be monotonic, so this might happen at the boundaries
-            # of the bisection. Let's return a large number to guide the bisection.
-            return 1e9 # A large positive number
-
+        if sqrt_domain < 0: return 1e9
         strain_elliptical = e2 - a_el * (sqrt_domain)**0.5
-
-        # The equation from the user:
-        # e_el*f_elastic - f_plastic_elp * strain_elliptical = 0
-        e_el = E / f_elastic # This is a constant term
-
-        # Original user equation:
-        # return e_el * f_elastic - f_plastic_elp * strain_elliptical
-
-        # Let's re-arrange to match the plasticity correction form f(F_plastic) = F_plastic - F_elastic * eta = 0
-        # where eta = E_secant / E. E_secant = F_plastic / strain_elliptical
         eta = (f_plastic_elp / strain_elliptical) / E
         return f_plastic_elp - f_elastic * eta
 
-
-    # Bisection method implementation
-    a = 0.0  # Lower bound of the search
-    b = f_elastic # Upper bound of the search
-
-    if F(a) * F(b) > 0:
-        # This can happen if the elastic stress is very low, and no plasticity correction is needed.
-        # In this case, the plastic allowable is the elastic allowable.
-        return f_elastic
-
-    for i in range(200): # Max 200 iterations
+    a, b = 0.0, f_elastic
+    if F(a) * F(b) > 0: return f_elastic
+    for _ in range(200):
         mid = (a + b) / 2
-        if mid == 0: return 1e-9 # Avoid division by zero in F(mid) if it occurs
-
+        if mid == 0: return 1e-9
         f_mid = F(mid)
+        if abs(f_mid) < tolerance or (b - a) / 2 < tolerance: return mid
+        if F(a) * f_mid < 0: b = mid
+        else: a = mid
+    return (a + b) / 2
 
-        if abs(f_mid) < tolerance or (b - a) / 2 < tolerance:
-            return mid
+def find_plastic_allowable_elliptical_compression(f_elastic, Ftu, E, e2, a_el, b_el, tolerance):
+    """Solves for the compression plastic buckling allowable using the elliptical curve."""
+    def F(f_plastic_elp):
+        sqrt_domain = 1 - ((f_plastic_elp - Ftu + b_el)**2 / b_el**2)
+        if sqrt_domain < 0: return 1e9
+        strain_elliptical = e2 - a_el * (sqrt_domain)**0.5
+        eta = (f_plastic_elp / strain_elliptical) / E
+        return f_plastic_elp - f_elastic * eta
 
-        if F(a) * f_mid < 0:
-            b = mid
-        else:
-            a = mid
-
-    return (a + b) / 2 # Return the best estimate
+    a, b = 0.0, f_elastic
+    if F(a) * F(b) > 0: return f_elastic
+    for _ in range(200):
+        mid = (a + b) / 2
+        if mid == 0: return 1e-9
+        f_mid = F(mid)
+        if abs(f_mid) < tolerance or (b - a) / 2 < tolerance: return mid
+        if F(a) * f_mid < 0: b = mid
+        else: a = mid
+    return (a + b) / 2
 
 # --- 5. Iterative Solvers ---
 
@@ -394,21 +383,22 @@ Fc_cr_plastic_ro = find_compression_plastic_allowable(Fc_cr_elastic, n_compressi
 
 # --- Elliptical Curve Method ---
 print("\n--- Calculating Plastic Allowables using Elliptical Curve Method ---")
-# For both shear and compression, the elliptical parameters are based on tensile properties as per user instruction.
-e1_s, e2_s, D_el_s, m_el_s, b_el_s, a_el_s = calculate_elliptical_parameters(Fty, Ftu, E, e_max, n_tensile)
-e1_c, e2_c, D_el_c, m_el_c, b_el_c, a_el_c = calculate_elliptical_parameters(Fcy, Ftu, E, e_max, n_compressive)
 
+# Shear calculations
+e1_s, e2_s, D_el_s, m_el_s, b_el_s, a_el_s = calculate_elliptical_parameters_shear(Fty, Ftu, E, e_max, n_tensile)
 Fs_cr_plastic_elp = 0
-Fc_cr_plastic_elp = 0
 if np.isnan(a_el_s):
     print("⚠ Warning: Elliptical parameter 'a_el' could not be calculated for shear. Skipping elliptical method for shear.")
 else:
-    Fs_cr_plastic_elp = find_plastic_allowable_elliptical(Fs_cr_elastic, Ftu, E, e2_s, a_el_s, b_el_s, ITERATION_TOLERANCE)
+    Fs_cr_plastic_elp = find_plastic_allowable_elliptical_shear(Fs_cr_elastic, Ftu, E, e2_s, a_el_s, b_el_s, ITERATION_TOLERANCE)
 
+# Compression calculations
+e1_c, e2_c, D_el_c, m_el_c, b_el_c, a_el_c = calculate_elliptical_parameters_compression(Fcy, Ftu, E, e_max, n_compressive)
+Fc_cr_plastic_elp = 0
 if np.isnan(a_el_c):
     print("⚠ Warning: Elliptical parameter 'a_el' could not be calculated for compression. Skipping elliptical method for compression.")
 else:
-    Fc_cr_plastic_elp = find_plastic_allowable_elliptical(Fc_cr_elastic, Ftu, E, e2_c, a_el_c, b_el_c, ITERATION_TOLERANCE)
+    Fc_cr_plastic_elp = find_plastic_allowable_elliptical_compression(Fc_cr_elastic, Ftu, E, e2_c, a_el_c, b_el_c, ITERATION_TOLERANCE)
 
 # --- 7b. Final Allowable Selection ---
 
