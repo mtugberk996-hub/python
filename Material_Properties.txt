@@ -1,0 +1,3 @@
+No Material E[MPa] Fcy[MPa] Ftu[MPa] ν[-] Fty[MPa]
+1 AL2024-T3 73100 324 476 0.33 345
+2 AL7075-T6 71700 503 572 0.33 524
